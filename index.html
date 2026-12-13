@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>專注森林 Focus Forest｜種一棵樹，專注一段時間</title>
+<meta name="description" content="番茄鐘專注計時器：專注時種下一棵會長大的樹，中途放棄樹會枯萎。累積你的專注森林、統計與連續天數。">
+<style>
+:root{--bg:#eef6ec;--card:#fff;--ink:#1d3320;--muted:#5c7260;--green:#2e7d32;--green2:#43a047;--line:#d5e5d2;--warn:#b3261e;--amber:#ef8f00}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:880px;margin:0 auto;padding:16px 14px 40px}
+header{text-align:center;padding:14px 0 4px}
+h1{margin:0;font-size:1.9rem}
+.sub{color:var(--muted);margin:6px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px;box-shadow:0 2px 10px rgba(30,70,30,.06)}
+.stage-wrap{text-align:center}
+#phaseLabel{font-size:1.05rem;font-weight:700;color:var(--green)}
+#phaseLabel.break{color:var(--amber)}
+#phaseLabel.withered{color:var(--warn)}
+#timeLeft{font-size:3.4rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+#speciesLabel{color:var(--muted)}
+.bar{height:12px;background:#e2efe0;border-radius:99px;overflow:hidden;margin:12px 0 4px}
+.bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--green2),var(--green));border-radius:99px;transition:width .3s linear}
+.bar.break>i{background:linear-gradient(90deg,#ffb74d,var(--amber))}
+svg#treeSvg{width:min(300px,80vw);height:auto}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
+label{font-size:.92rem;color:var(--muted)}
+input[type=number]{width:76px;padding:9px;border:1px solid var(--line);border-radius:10px;font-size:1rem;text-align:center}
+button{padding:11px 20px;border:0;border-radius:12px;font-size:1rem;font-weight:700;cursor:pointer;background:#e6f2e4;color:var(--ink)}
+button.primary{background:var(--green);color:#fff}
+button.danger{background:#fdecea;color:var(--warn)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.preset[aria-pressed=true]{background:var(--green);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:#f4faf2;border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
+.stat b{display:block;font-size:1.5rem}
+.stat span{color:var(--muted);font-size:.85rem}
+#forest{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px}
+.tree-cell{background:#f4faf2;border:1px solid var(--line);border-radius:12px;padding:8px 2px;text-align:center;font-size:1.7rem;line-height:1.2}
+.tree-cell small{display:block;font-size:.62rem;color:var(--muted)}
+.tree-cell.dead{background:#f3f0ec;filter:grayscale(1)}
+.empty{color:var(--muted);text-align:center;padding:18px 0}
+.species-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.species{border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center;background:#fbfefb}
+.species.locked{opacity:.45;filter:grayscale(.8)}
+.species .emo{font-size:1.8rem}
+.species small{display:block;color:var(--muted)}
+h2{margin:0 0 12px;font-size:1.15rem}
+footer{color:var(--muted);font-size:.82rem;margin-top:22px;line-height:1.7;text-align:center}
+.switch{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>🌲 專注森林</h1>
+<p class="sub">種下一棵樹，在它長大的時間裡專心做一件事。中途放棄，樹就會枯萎。</p>
+</header>
+
+<section class="card stage-wrap" aria-label="專注計時">
+<div id="phaseLabel">準備種樹</div>
+<svg id="treeSvg" viewBox="0 0 200 210" role="img" aria-label="正在生長的樹">
+<ellipse cx="100" cy="196" rx="72" ry="10" fill="#cfe6c8"/>
+<g id="treeGroup">
+<path id="trunk" d="M96 196 L99 150 L101 150 L104 196 Z" fill="#7a4a21"/>
+<g id="canopy"></g>
+</g>
+<g id="seedGroup"><ellipse cx="100" cy="192" rx="7" ry="5" fill="#8d5a2b"/></g>
+</svg>
+<div id="timeLeft">25:00</div>
+<div id="speciesLabel">專注 25 分鐘將種下：🌸 櫻花樹</div>
+<div class="bar" id="progressBar"><i id="progressFill"></i></div>
+<div class="row" style="margin-top:14px">
+<button id="btnStart" class="primary">🌱 開始種樹</button>
+<button id="btnPause" disabled>暫停</button>
+<button id="btnGiveUp" class="danger" disabled>放棄（樹會枯萎）</button>
+<button id="btnSkipBreak" disabled hidden>跳過休息</button>
+</div>
+<p id="statusMsg" class="sub" role="status"></p>
+</section>
+
+<section class="card" aria-label="設定">
+<h2>⚙️ 設定</h2>
+<div class="row" id="presets">
+<button class="preset" data-focus="10" data-break="3">10 分鐘</button>
+<button class="preset" data-focus="25" data-break="5" aria-pressed="true">25 分鐘</button>
+<button class="preset" data-focus="45" data-break="8">45 分鐘</button>
+<button class="preset" data-focus="60" data-break="10">60 分鐘</button>
+<button class="preset" data-focus="90" data-break="15">90 分鐘</button>
+</div>
+<div class="row" style="margin-top:12px">
+<label>專注 <input type="number" id="inpFocus" min="1" max="240" value="25"> 分鐘</label>
+<label>休息 <input type="number" id="inpBreak" min="0" max="60" value="5"> 分鐘</label>
+<label class="switch"><input type="checkbox" id="chkSound" checked> 🔊 完成提示音</label>
+</div>
+</section>
+
+<section class="card" aria-label="樹種圖鑑">
+<h2>🌳 樹種圖鑑（依單次專注時長解鎖）</h2>
+<div class="species-list" id="speciesList"></div>
+</section>
+
+<section class="card" aria-label="統計">
+<h2>📊 我的專注統計</h2>
+<div class="grid">
+<div class="stat"><b id="stMinutes">0</b><span>總專注分鐘</span></div>
+<div class="stat"><b id="stPlanted">0</b><span>成功種下的樹</span></div>
+<div class="stat"><b id="stWithered">0</b><span>枯萎的樹</span></div>
+<div class="stat"><b id="stRate">—</b><span>成功率</span></div>
+<div class="stat"><b id="stStreak">0</b><span>連續專注天數 🔥</span></div>
+<div class="stat"><b id="stToday">0</b><span>今日種樹</span></div>
+</div>
+</section>
+
+<section class="card" aria-label="我的森林">
+<h2>🌲 我的森林</h2>
+<div id="forest"></div>
+<p class="empty" id="forestEmpty">還沒有樹。完成第一次專注，種下你的第一棵樹吧！</p>
+<div class="row" style="margin-top:10px"><button id="btnClear" class="danger">清除森林紀錄</button></div>
+</section>
+
+<footer>
+<p>免責聲明：本網站為個人專注輔助工具，計時與統計僅供參考，不構成醫療、心理諮商或任何專業建議。長時間使用螢幕請適時休息、活動身體並保護眼睛。所有紀錄僅儲存在你的瀏覽器 localStorage，不會上傳至任何伺服器；清除瀏覽器資料將一併刪除紀錄。</p>
+</footer>
+</div>
+
+<script>
+"use strict";
+/* ---------- core logic (pure, testable) ---------- */
+var SPECIES=[
+ {id:"sprout",name:"小樹苗",emoji:"🌱",minMinutes:1,color:"#7cb342",desc:"任何專注的起點"},
+ {id:"flower",name:"野花",emoji:"🌼",minMinutes:5,color:"#f9a825",desc:"短暫專注也能開花"},
+ {id:"pine",name:"松樹",emoji:"🌲",minMinutes:10,color:"#2e7d32",desc:"挺拔常青"},
+ {id:"sakura",name:"櫻花樹",emoji:"🌸",minMinutes:25,color:"#f48fb1",desc:"經典番茄鐘的獎勵"},
+ {id:"maple",name:"楓樹",emoji:"🍁",minMinutes:45,color:"#e65100",desc:"深秋的紅"},
+ {id:"oak",name:"橡樹",emoji:"🌳",minMinutes:60,color:"#33691e",desc:"一小時的沉穩"},
+ {id:"ancient",name:"千年神木",emoji:"✨",minMinutes:90,color:"#6a1b9a",desc:"深度專注的傳說"}
+];
+var STAGES=[
+ {id:"seed",name:"種子",emoji:"🌰",minProgress:0},
+ {id:"sprout",name:"發芽",emoji:"🌱",minProgress:0.08},
+ {id:"seedling",name:"幼苗",emoji:"🌿",minProgress:0.25},
+ {id:"young",name:"小樹",emoji:"🌲",minProgress:0.5},
+ {id:"mature",name:"大樹",emoji:"🌳",minProgress:0.8},
+ {id:"bloom",name:"開花結果",emoji:"🌸",minProgress:1}
+];
+function clamp(v,lo,hi){return Math.min(hi,Math.max(lo,v));}
+function speciesForMinutes(min){
+  var best=SPECIES[0];
+  for(var i=0;i<SPECIES.length;i++) if(min>=SPECIES[i].minMinutes) best=SPECIES[i];
+  return best;
+}
+function unlockedSpecies(min){return SPECIES.filter(function(s){return min>=s.minMinutes;});}
+function speciesById(id){for(var i=0;i<SPECIES.length;i++)if(SPECIES[i].id===id)return SPECIES[i];return null;}
+function stageForProgress(p){
+  p=clamp(p,0,1);var best=STAGES[0];
+  for(var i=0;i<STAGES.length;i++) if(p>=STAGES[i].minProgress) best=STAGES[i];
+  return best;
+}
+function formatTime(totalSec){
+  totalSec=Math.max(0,Math.ceil(totalSec));
+  var m=Math.floor(totalSec/60),s=totalSec%60;
+  return (m<10?"0":"")+m+":"+(s<10?"0":"")+s;
+}
+function dateKey(ms){
+  var d=new Date(ms);
+  function p(n){return (n<10?"0":"")+n;}
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
+}
+/* Timer state machine. All times are injected ms timestamps. */
+function createTimer(focusMin,breakMin){
+  focusMin=clamp(focusMin==null||isNaN(+focusMin)?25:+focusMin,1,240);
+  breakMin=clamp(breakMin==null?5:+breakMin,0,60);
+  return {
+    focusMin:focusMin,breakMin:breakMin,
+    phase:"idle",           // idle | focus | paused | break | breakPaused | done | withered
+    species:speciesForMinutes(focusMin),
+    startedAt:null,endsAt:null,pausedRemainingMs:null,
+    focusStartedAt:null,result:null
+  };
+}
+function startFocus(t,now){
+  if(t.phase!=="idle"&&t.phase!=="done"&&t.phase!=="withered") return t;
+  t.phase="focus";t.result=null;
+  t.focusStartedAt=now;t.startedAt=now;
+  t.endsAt=now+t.focusMin*60000;t.pausedRemainingMs=null;
+  return t;
+}
+function remainingMs(t,now){
+  if(t.phase==="focus"||t.phase==="break") return Math.max(0,t.endsAt-now);
+  if(t.phase==="paused"||t.phase==="breakPaused") return t.pausedRemainingMs;
+  if(t.phase==="idle") return t.focusMin*60000;
+  return 0;
+}
+function phaseDurationMs(t){
+  return (t.phase==="break"||t.phase==="breakPaused")?t.breakMin*60000:t.focusMin*60000;
+}
+function progress(t,now){
+  if(t.phase==="idle") return 0;
+  if(t.phase==="done") return 1;
+  var total=phaseDurationMs(t);
+  if(total<=0) return 1;
+  return clamp(1-remainingMs(t,now)/total,0,1);
+}
+function elapsedFocusMin(t,now){
+  if(!t.focusStartedAt) return 0;
+  if(t.result) return t.result.focusMinutes;
+  return clamp((t.focusMin*60000-remainingMs(t,now))/60000,0,t.focusMin);
+}
+/* Advance the timer; returns event name or null:
+   "focusComplete" | "breakComplete" | null. Mutates t. */
+function tick(t,now){
+  if(t.phase==="focus"&&now>=t.endsAt){
+    t.result={status:"planted",speciesId:t.species.id,focusMinutes:t.focusMin,
+              plannedMinutes:t.focusMin,date:dateKey(now),finishedAt:now};
+    if(t.breakMin>0){t.phase="break";t.startedAt=t.endsAt;t.endsAt=t.endsAt+t.breakMin*60000;
+      if(now>=t.endsAt){t.phase="done";return "breakComplete";}}
+    else t.phase="done";
+    return "focusComplete";
+  }
+  if(t.phase==="break"&&now>=t.endsAt){t.phase="done";return "breakComplete";}
+  return null;
+}
+function pause(t,now){
+  if(t.phase==="focus"){t.pausedRemainingMs=Math.max(0,t.endsAt-now);t.phase="paused";}
+  else if(t.phase==="break"){t.pausedRemainingMs=Math.max(0,t.endsAt-now);t.phase="breakPaused";}
+  return t;
+}
+function resume(t,now){
+  if(t.phase==="paused"){t.endsAt=now+t.pausedRemainingMs;t.pausedRemainingMs=null;t.phase="focus";}
+  else if(t.phase==="breakPaused"){t.endsAt=now+t.pausedRemainingMs;t.pausedRemainingMs=null;t.phase="break";}
+  return t;
+}
+function giveUp(t,now){
+  if(t.phase!=="focus"&&t.phase!=="paused") return null;
+  var done=Math.round(elapsedFocusMin(t,now)*10)/10;
+  t.phase="withered";
+  t.result={status:"withered",speciesId:t.species.id,focusMinutes:done,
+            plannedMinutes:t.focusMin,date:dateKey(now),finishedAt:now};
+  return t.result;
+}
+function skipBreak(t){
+  if(t.phase==="break"||t.phase==="breakPaused") t.phase="done";
+  return t;
+}
+function resetTimer(t){var n=createTimer(t.focusMin,t.breakMin);for(var k in n)t[k]=n[k];return t;}
+
+/* stats over tree records [{status,focusMinutes,date,...}] */
+function dayDiff(aKey,bKey){ /* b - a in days, using UTC to dodge DST */
+  function parse(k){var p=k.split("-");return Date.UTC(+p[0],+p[1]-1,+p[2]);}
+  return Math.round((parse(bKey)-parse(aKey))/86400000);
+}
+function computeStats(trees,today){
+  today=today||dateKey(Date.now());
+  var planted=0,withered=0,minutes=0,todayCount=0,plantedDays={};
+  trees.forEach(function(tr){
+    minutes+=+tr.focusMinutes||0;
+    if(tr.status==="planted"){planted++;plantedDays[tr.date]=true;if(tr.date===today)todayCount++;}
+    else if(tr.status==="withered")withered++;
+  });
+  /* streak: consecutive planted days ending today, or yesterday if today none yet */
+  var streak=0,cursor=null;
+  if(plantedDays[today])cursor=today;
+  else{
+    var y=new Date(Date.UTC.apply(null,today.split("-").map(function(v,i){return i===1?+v-1:+v;}))-86400000);
+    function p(n){return (n<10?"0":"")+n;}
+    var yKey=y.getUTCFullYear()+"-"+p(y.getUTCMonth()+1)+"-"+p(y.getUTCDate());
+    if(plantedDays[yKey])cursor=yKey;
+  }
+  while(cursor&&plantedDays[cursor]){
+    streak++;
+    var d=new Date(Date.UTC.apply(null,cursor.split("-").map(function(v,i){return i===1?+v-1:+v;}))-86400000);
+    function p2(n){return (n<10?"0":"")+n;}
+    cursor=d.getUTCFullYear()+"-"+p2(d.getUTCMonth()+1)+"-"+p2(d.getUTCDate());
+  }
+  return {totalFocusMinutes:Math.round(minutes*10)/10,planted:planted,withered:withered,
+    total:trees.length,successRate:(planted+withered)?planted/(planted+withered):null,
+    streak:streak,todayCount:todayCount};
+}
+/* ---------- storage ---------- */
+var LS_KEY="focus-forest-trees-v1",LS_SET="focus-forest-settings-v1";
+function loadTrees(){
+  try{var raw=localStorage.getItem(LS_KEY);var arr=raw?JSON.parse(raw):[];
+    return Array.isArray(arr)?arr.filter(function(t){return t&&t.status&&t.date;}):[];
+  }catch(e){return[];}
+}
+function saveTrees(trees){try{localStorage.setItem(LS_KEY,JSON.stringify(trees));return true;}catch(e){return false;}}
+function addTree(trees,record){trees.push(record);saveTrees(trees);return trees;}
+/* ---------- sound (WebAudio soft chime) ---------- */
+var audioCtx=null;
+function playChime(kind){
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return false;
+    if(!audioCtx)audioCtx=new AC();
+    if(audioCtx.state==="suspended")audioCtx.resume();
+    var notes=kind==="wither"?[330,262]:(kind==="break"?[523.25,659.25]:[659.25,783.99,1046.5]);
+    notes.forEach(function(freq,i){
+      var osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+      var t0=audioCtx.currentTime+i*0.18;
+      osc.type="sine";osc.frequency.value=freq;
+      gain.gain.setValueAtTime(0.0001,t0);
+      gain.gain.exponentialRampToValueAtTime(0.18,t0+0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001,t0+0.9);
+      osc.connect(gain);gain.connect(audioCtx.destination);
+      osc.start(t0);osc.stop(t0+1);
+    });
+    return true;
+  }catch(e){return false;}
+}
+/* ---------- UI ---------- */
+var $=function(id){return document.getElementById(id);};
+var trees=loadTrees();
+var timer=createTimer(25,5);
+var recorded=false;
+try{var saved=JSON.parse(localStorage.getItem(LS_SET)||"null");
+  if(saved){$("inpFocus").value=saved.focus;$("inpBreak").value=saved.breakMin;
+    $("chkSound").checked=saved.sound!==false;timer=createTimer(saved.focus,saved.breakMin);}
+}catch(e){}
+function saveSettings(){try{localStorage.setItem(LS_SET,JSON.stringify(
+  {focus:+$("inpFocus").value,breakMin:+$("inpBreak").value,sound:$("chkSound").checked}));}catch(e){}}
+function drawTree(p,withered){
+  var g=$("treeGroup"),seed=$("seedGroup"),canopy=$("canopy"),trunk=$("trunk");
+  var stage=stageForProgress(p);
+  if(p<=0&&!withered){g.style.display="none";seed.style.display="";return stage;}
+  seed.style.display="none";g.style.display="";
+  var h=18+78*p;                       /* trunk height */
+  var topY=196-h;
+  trunk.setAttribute("d","M"+(100-3-4*p)+" 196 L"+(100-1.5)+" "+topY+" L"+(100+1.5)+" "+topY+" L"+(100+3+4*p)+" 196 Z");
+  trunk.setAttribute("fill",withered?"#8a7a68":"#7a4a21");
+  var r=6+40*p,color=withered?"#9a8f7d":timer.species.color;
+  var circles=[[0,-r*0.55,r*0.62],[-r*0.55,-r*0.2,r*0.45],[r*0.55,-r*0.2,r*0.45],[0,-r*0.05,r*0.5]];
+  canopy.innerHTML=circles.map(function(c){
+    return '<circle cx="'+(100+c[0])+'" cy="'+(topY+c[1]+(withered?8:0))+'" r="'+Math.max(2,c[2])+'" fill="'+color+'" opacity="0.92"/>';
+  }).join("")+(p>=1&&!withered?'<circle cx="82" cy="'+(topY-18)+'" r="5" fill="#e53935"/><circle cx="118" cy="'+(topY-10)+'" r="5" fill="#e53935"/><circle cx="100" cy="'+(topY-34)+'" r="5" fill="#fb8c00"/>':"");
+  return stage;
+}
+function renderForest(){
+  var box=$("forest");
+  $("forestEmpty").style.display=trees.length?"none":"";
+  box.innerHTML=trees.slice().reverse().map(function(tr){
+    var sp=speciesById(tr.speciesId)||SPECIES[0];
+    var dead=tr.status==="withered";
+    return '<div class="tree-cell'+(dead?" dead":"")+'" title="'+tr.date+" · "+sp.name+" · 專注 "+tr.focusMinutes+" 分鐘"+(dead?"（枯萎）":"")+'">'+
+      (dead?"🥀":sp.emoji)+"<small>"+tr.date.slice(5)+" · "+tr.focusMinutes+"分</small></div>";
+  }).join("");
+  var s=computeStats(trees);
+  $("stMinutes").textContent=s.totalFocusMinutes;
+  $("stPlanted").textContent=s.planted;
+  $("stWithered").textContent=s.withered;
+  $("stRate").textContent=s.successRate==null?"—":Math.round(s.successRate*100)+"%";
+  $("stStreak").textContent=s.streak;
+  $("stToday").textContent=s.todayCount;
+}
+function renderSpecies(){
+  var focusMin=+$("inpFocus").value||25;
+  $("speciesList").innerHTML=SPECIES.map(function(sp){
+    var unlocked=focusMin>=sp.minMinutes;
+    return '<div class="species'+(unlocked?"":" locked")+'"><div class="emo">'+sp.emoji+"</div><b>"+sp.name+
+      "</b><small>專注 ≥ "+sp.minMinutes+" 分鐘</small><small>"+sp.desc+"</small></div>";
+  }).join("");
+  $("speciesLabel").textContent="專注 "+focusMin+" 分鐘將種下："+speciesForMinutes(focusMin).emoji+" "+speciesForMinutes(focusMin).name;
+}
+var PHASE_TEXT={idle:"準備種樹",focus:"🌱 專注中，樹正在長大…",paused:"⏸ 已暫停",
+  break:"☕ 休息時間，欣賞你的樹",breakPaused:"⏸ 休息暫停",done:"🎉 完成！樹已種進森林",withered:"🥀 樹枯萎了，下次再試"};
+function render(now){
+  now=now==null?Date.now():now;
+  var p=progress(timer,now);
+  var isBreak=timer.phase==="break"||timer.phase==="breakPaused";
+  var stage=drawTree(timer.phase==="idle"?0:(isBreak||timer.phase==="done"?1:p),timer.phase==="withered");
+  $("phaseLabel").textContent=PHASE_TEXT[timer.phase]+(timer.phase==="focus"?"（"+stage.name+"）":"");
+  $("phaseLabel").className=isBreak?"break":(timer.phase==="withered"?"withered":"");
+  $("timeLeft").textContent=formatTime(remainingMs(timer,now)/1000);
+  $("progressFill").style.width=(p*100)+"%";
+  $("progressBar").className="bar"+(isBreak?" break":"");
+  var busy=["focus","paused","break","breakPaused"].indexOf(timer.phase)>=0;
+  $("btnStart").disabled=busy;
+  $("btnStart").textContent=(timer.phase==="done"||timer.phase==="withered")?"🌱 再種一棵":"🌱 開始種樹";
+  $("btnPause").disabled=!(timer.phase==="focus"||timer.phase==="paused"||isBreak);
+  $("btnPause").textContent=(timer.phase==="paused"||timer.phase==="breakPaused")?"繼續":"暫停";
+  $("btnGiveUp").disabled=!(timer.phase==="focus"||timer.phase==="paused");
+  $("btnSkipBreak").hidden=!isBreak;$("btnSkipBreak").disabled=!isBreak;
+  $("inpFocus").disabled=busy;$("inpBreak").disabled=busy;
+}
+function onEvent(ev){
+  if(ev==="focusComplete"){
+    if(!recorded&&timer.result){addTree(trees,timer.result);recorded=true;renderForest();}
+    $("statusMsg").textContent="🎉 太棒了！"+timer.species.emoji+" "+timer.species.name+" 已種進你的森林。"+
+      (timer.breakMin>0?"現在休息 "+timer.breakMin+" 分鐘。":"");
+    if($("chkSound").checked)playChime("done");
+  }else if(ev==="breakComplete"){
+    $("statusMsg").textContent="休息結束，準備好再種一棵樹了嗎？";
+    if($("chkSound").checked)playChime("break");
+  }
+}
+function uiTick(now){
+  now=now==null?Date.now():now;
+  var ev=tick(timer,now);
+  if(ev)onEvent(ev);
+  render(now);
+  return ev;
+}
+setInterval(function(){uiTick();},250);
+function applySettings(){
+  if(["focus","paused","break","breakPaused"].indexOf(timer.phase)>=0)return;
+  timer=createTimer(+$("inpFocus").value,+$("inpBreak").value);
+  recorded=false;saveSettings();renderSpecies();render();
+  document.querySelectorAll("#presets .preset").forEach(function(b){
+    b.setAttribute("aria-pressed",(+b.dataset.focus===timer.focusMin&&+b.dataset.break===timer.breakMin)?"true":"false");
+  });
+}
+$("inpFocus").addEventListener("change",applySettings);
+$("inpBreak").addEventListener("change",applySettings);
+$("chkSound").addEventListener("change",saveSettings);
+document.querySelectorAll("#presets .preset").forEach(function(b){
+  b.addEventListener("click",function(){
+    $("inpFocus").value=b.dataset.focus;$("inpBreak").value=b.dataset.break;applySettings();
+  });
+});
+$("btnStart").addEventListener("click",function(){
+  if(timer.phase==="done"||timer.phase==="withered"){timer=createTimer(timer.focusMin,timer.breakMin);}
+  recorded=false;$("statusMsg").textContent="";
+  startFocus(timer,Date.now());render();
+});
+$("btnPause").addEventListener("click",function(){
+  if(timer.phase==="paused"||timer.phase==="breakPaused")resume(timer,Date.now());
+  else pause(timer,Date.now());
+  render();
+});
+$("btnGiveUp").addEventListener("click",function(){
+  var rec=giveUp(timer,Date.now());
+  if(rec){addTree(trees,rec);recorded=true;renderForest();
+    $("statusMsg").textContent="🥀 你放棄了，"+timer.species.name+" 枯萎了（已專注 "+rec.focusMinutes+" 分鐘）。沒關係，下一棵會更好。";
+    if($("chkSound").checked)playChime("wither");}
+  render();
+});
+$("btnSkipBreak").addEventListener("click",function(){skipBreak(timer);render();});
+$("btnClear").addEventListener("click",function(){
+  if(window.confirm&&!window.confirm("確定要清除全部森林紀錄嗎？此動作無法復原。"))return;
+  trees=[];saveTrees(trees);renderForest();
+});
+renderSpecies();renderForest();render();
+
+window.__app={SPECIES:SPECIES,STAGES:STAGES,speciesForMinutes:speciesForMinutes,
+  unlockedSpecies:unlockedSpecies,speciesById:speciesById,stageForProgress:stageForProgress,
+  formatTime:formatTime,dateKey:dateKey,createTimer:createTimer,startFocus:startFocus,
+  tick:tick,pause:pause,resume:resume,giveUp:giveUp,skipBreak:skipBreak,resetTimer:resetTimer,
+  remainingMs:remainingMs,progress:progress,elapsedFocusMin:elapsedFocusMin,
+  computeStats:computeStats,dayDiff:dayDiff,loadTrees:loadTrees,saveTrees:saveTrees,
+  addTree:addTree,playChime:playChime,uiTick:uiTick,render:render,
+  getTimer:function(){return timer;},getTrees:function(){return trees;},
+  setTrees:function(t){trees=t;saveTrees(t);renderForest();}};
+</script>
+</body>
+</html>
